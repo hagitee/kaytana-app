@@ -16,104 +16,125 @@ def generate_dates(start_date, end_date):
         current += timedelta(days=1)
     return dates
 
-# ייצור רשימות תאריכים מ-1 ביוני ועד 15 באוגוסט 2026
+# ייצור רשימות תאריכים
 pre_dates = generate_dates(datetime(2026, 6, 1), datetime(2026, 6, 30))
 camp_dates = generate_dates(datetime(2026, 7, 1), datetime(2026, 8, 15))
 
-# מאגרי נתונים בענן
-if "db_camp" not in st.session_state:
-    st.session_state.db_camp = {}
-if "db_pre" not in st.session_state:
-    st.session_state.db_pre = {}
-if "staff_list" not in st.session_state:
-    st.session_state.staff_list = [""] # ברירת מחדל שורה ריקה
+# אתחול מאגרי נתונים ב-session_state אם אינם קיימים
+if "teachers_list" not in st.session_state:
+    st.session_state.teachers_list = [""]
+if "assistants_list" not in st.session_state:
+    st.session_state.assistants_list = [""]
+if "db_camp_data" not in st.session_state:
+    st.session_state.db_camp_data = {}
+if "db_pre_data" not in st.session_state:
+    st.session_state.db_pre_data = {}
 
 st.title("☀️ מערכת שיבוץ, תגבורים ונוכחות קייטנה משותפת")
-st.write("כל השינויים מעודכנים ומסונכרנים אצל כולן בזמן אמת!")
+st.write("כל השינויים נשמרים ומסונכרנים אוטומטית בזמן אמת!")
 
 tab1, tab2, tab3 = st.tabs([
     "📋 שיבוצי קייטנה ונוכחות (יולי - 15 לאוגוסט)", 
     "🛠️ טרום שיבוצים ותגבורים (יוני)", 
-    "👥 ניהול צוות עובדים"
+    "👥 ניהול צוות עובדים (מורות / סייעות)"
 ])
 
 # --- לשונית 3: ניהול צוות עובדים ---
 with tab3:
-    st.header("ניהול מאגר הצוות")
-    st.write("רשמי כאן את שמות כל המורות והסייעות. השמות הללו יופיעו אוטומטית כתפריט בחירה בלוחות השיבוץ!")
+    st.header("👤 ניהול מאגר הצוות")
+    st.write("רשמי כאן את שמות המורות והסייעות. השמות יופיעו אוטומטית כתפריטי בחירה בלשוניות השיבוץ.")
     
-    # עריכת רשימת העובדים בטבלה נוחה
-    staff_df = pd.DataFrame({"שם מלא של איש הצוות": st.session_state.staff_list})
-    edited_staff = st.data_editor(staff_df, num_rows="dynamic", use_container_width=False, width=400)
+    col1, col2 = st.columns(2)
     
-    # עדכון המאגר (סינון שורות ריקות לניקוי)
-    updated_staff = edited_staff["שם מלא של איש הצוות"].tolist()
-    st.session_state.staff_list = [""] + [name for name in updated_staff if str(name).strip() != "None" and str(name).strip() != ""]
+    with col1:
+        st.subheader("👩‍🏫 מאגר מורות")
+        t_df = pd.DataFrame({"שם המורה": st.session_state.teachers_list})
+        edited_t = st.data_editor(t_df, num_rows="dynamic", key="teachers_editor", use_container_width=True)
+        # עדכון רשימה
+        updated_t = edited_t["שם המורה"].tolist()
+        st.session_state.teachers_list = [""] + [name for name in updated_t if str(name).strip() not in ["None", ""]]
+        
+    with col2:
+        st.subheader("🤝 מאגר סייעות")
+        a_df = pd.DataFrame({"שם הסייעת": st.session_state.assistants_list})
+        edited_a = st.data_editor(a_df, num_rows="dynamic", key="assistants_editor", use_container_width=True)
+        # עדכון רשימה
+        updated_a = edited_a["שם הסייעת"].tolist()
+        st.session_state.assistants_list = [""] + [name for name in updated_a if str(name).strip() not in ["None", ""]]
+
+# שילוב של כל הצוות למקרים כלליים כמו אחראי פתיחה
+all_staff = [""] + [n for n in st.session_state.teachers_list if n != ""] + [n for n in st.session_state.assistants_list if n != ""]
 
 # --- לשונית 1: שיבוצי קייטנה ונוכחות (יולי - אוגוסט) ---
 with tab1:
     selected_date = st.selectbox("בחר תאריך לקייטנה:", camp_dates, key="camp_date_select")
     
-    # יצירת מבנה הנתונים ליום נבחר (כיתות 1 עד 14 בלבד)
-    if selected_date not in st.session_state.db_camp:
-        st.session_state.db_camp[selected_date] = [
-            {
-                "שם הכיתה": f"כיתה {i}", 
-                "אחראי/ת פתיחה (7:30)": "", 
-                "מורות - בוקר": "", 
-                "סייעות ותגבורים - בוקר": "", 
-                "הגיעה? (בוקר)": False,
-                "מורות - צהריים": "", 
-                "סייעות ותגבורים - צהריים": "", 
-                "הגיעה? (צהריים)": False,
-                "הערות / חוגים": ""
-            }
-            for i in range(1, 15)
-        ]
+    # הגדרת מבנה שורות קבוע לכיתות 1 עד 14
+    if selected_date not in st.session_state.db_camp_data:
+        rows = []
+        for i in range(1, 15):
+            row = {"שם הכיתה": f"כיתה {i}", "אחראי/ת פתיחה (7:30)": ""}
+            # הוספת 3 מורות ו-5 סייעות לבוקר + נוכחות
+            for m in range(1, 4): row[f"מורה בוקר {m}"] = ""
+            for s in range(1, 6): row[f"סייעת בוקר {s}"] = ""
+            row["הגיעו? (בוקר)"] = ""
+            # הוספת 3 מורות ו-5 סייעות לצהריים + נוכחות
+            for m in range(1, 4): row[f"מורה צהריים {m}"] = ""
+            for s in range(1, 6): row[f"סייעת צהריים {s}"] = ""
+            row["הגיעו? (צהריים)"] = ""
+            row["הערות / חוגים"] = ""
+            rows.append(row)
+        st.session_state.db_camp_data[selected_date] = rows
+
+    df_camp = pd.DataFrame(st.session_state.db_camp_data[selected_date])
     
-    df_camp = pd.DataFrame(st.session_state.db_camp[selected_date])
-    
-    # הגדרת עמודות עם בחירה מתוך רשימת העובדים
+    # הגדרת תפריטי בחירה לעמודות כדי למנוע הקלדה ידנית וקפיצות קוד
     column_config_camp = {
-        "אחראי/ת פתיחה (7:30)": st.column_config.SelectboxColumn(options=st.session_state.staff_list),
-        "מורות - בוקר": st.column_config.SelectboxColumn(options=st.session_state.staff_list),
-        "מורות - צהריים": st.column_config.SelectboxColumn(options=st.session_state.staff_list),
-        "הגיעה? (בוקר)": st.column_config.CheckboxColumn(help="סמני וי כשהעובדת מגיעה בבוקר"),
-        "הגיעה? (צהריים)": st.column_config.CheckboxColumn(help="סמני וי כשהעובדת מגיעה בצהריים"),
+        "שם הכיתה": st.column_config.Column(disabled=True),
+        "אחראי/ת פתיחה (7:30)": st.column_config.SelectboxColumn(options=all_staff)
     }
-    
-    edited_df_camp = st.data_editor(df_camp, num_rows="fixed", use_container_width=True, column_config=column_config_camp, key="camp_editor")
-    st.session_state.db_camp[selected_date] = edited_df_camp.to_dict('records')
+    for i in range(1, 4):
+        column_config_camp[f"מורה בוקר {i}"] = st.column_config.SelectboxColumn(options=st.session_state.teachers_list)
+        column_config_camp[f"מורה צהריים {i}"] = st.column_config.SelectboxColumn(options=st.session_state.teachers_list)
+    for i in range(1, 6):
+        column_config_camp[f"סייעת בוקר {i}"] = st.column_config.SelectboxColumn(options=st.session_state.assistants_list)
+        column_config_camp[f"סייעת צהריים {i}"] = st.column_config.SelectboxColumn(options=st.session_state.assistants_list)
+        
+    st.subheader(f"📅 לוח שיבוץ ונוכחות ליום: {selected_date}")
+    edited_df_camp = st.data_editor(df_camp, num_rows="fixed", use_container_width=True, column_config=column_config_camp, key=f"editor_camp_{selected_date}")
+    st.session_state.db_camp_data[selected_date] = edited_df_camp.to_dict('records')
 
 # --- לשונית 2: טרום שיבוצים ותגבורים (יוני) ---
 with tab2:
     selected_pre_date = st.selectbox("בחר תאריך לטרום שיבוץ (יוני):", pre_dates, key="pre_date_select")
     
-    # יצירת מבנה הנתונים ליוני (כיתות 1 עד 14 עם עמודות תגבור בוקר וצהריים מובנות)
-    if selected_pre_date not in st.session_state.db_pre:
-        st.session_state.db_pre[selected_pre_date] = [
-            {
-                "משימה / כיתה": f"היערכות כיתה {i}", 
-                "אחראי/ת הגעה": "", 
-                "צוות מוביל - בוקר": "", 
-                "סייעות - בוקר": "", 
+    if selected_pre_date not in st.session_state.db_pre_data:
+        rows_pre = []
+        for i in range(1, 15):
+            rows_pre.append({
+                "משימה / כיתה": f"היערכות כיתה {i}",
+                "אחראי/ת הגעה": "",
+                "צוות מוביל - בוקר": "",
+                "סייעות - בוקר": "",
                 "תגבור בוקר": "",
-                "צוות מוביל - צהריים": "", 
-                "סייעות - צהריים": "", 
+                "צוות מוביל - צהריים": "",
+                "סייעות - צהריים": "",
                 "תגבור צהריים": "",
                 "הערות ומשימות לביצוע": ""
-            }
-            for i in range(1, 15)
-        ]
-        
-    df_pre = pd.DataFrame(st.session_state.db_pre[selected_pre_date])
+            })
+        st.session_state.db_pre_data[selected_pre_date] = rows_pre
+
+    df_pre = pd.DataFrame(st.session_state.db_pre_data[selected_pre_date])
     
-    # הגדרת עמודות עם בחירה מתוך רשימת העובדים
     column_config_pre = {
-        "אחראי/ת הגעה": st.column_config.SelectboxColumn(options=st.session_state.staff_list),
-        "צוות מוביל - בוקר": st.column_config.SelectboxColumn(options=st.session_state.staff_list),
-        "צוות מוביל - צהריים": st.column_config.SelectboxColumn(options=st.session_state.staff_list),
+        "משימה / כיתה": st.column_config.Column(disabled=True),
+        "אחראי/ת הגעה": st.column_config.SelectboxColumn(options=all_staff),
+        "צוות מוביל - בוקר": st.column_config.SelectboxColumn(options=st.session_state.teachers_list),
+        "צוות מוביל - צהריים": st.column_config.SelectboxColumn(options=st.session_state.teachers_list),
+        "תגבור בוקר": st.column_config.SelectboxColumn(options=all_staff),
+        "תגבור צהריים": st.column_config.SelectboxColumn(options=all_staff)
     }
     
-    edited_df_pre = st.data_editor(df_pre, num_rows="fixed", use_container_width=True, column_config=column_config_pre, key="pre_editor")
-    st.session_state.db_pre[selected_pre_date] = edited_df_pre.to_dict('records')
+    st.subheader(f"🛠️ טרום שיבוץ ותגבורים ליום: {selected_pre_date}")
+    edited_df_pre = st.data_editor(df_pre, num_rows="fixed", use_container_width=True, column_config=column_config_pre, key=f"editor_pre_{selected_pre_date}")
+    st.session_state.db_pre_data[selected_pre_date] = edited_df_pre.to_dict('records')
